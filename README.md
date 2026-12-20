@@ -1,317 +1,88 @@
-# 剪存 - 剪贴板历史管理工具
+# 剪存 ClipSave（原生 macOS 重写版）
 
-一个基于 Wails + Vue 3 + TypeScript 的多平台剪贴板历史管理工具。
+> 原 Wails（Go + Vue）版本保存在本仓库的 `legacy-wails` 分支与 `legacy-wails-2.3.4` 标签中，历史提交与旧版本可随时查看。
 
-## 已上架App Store
-https://apps.apple.com/us/app/剪存/id6754015301
+剪贴板历史管理工具「剪存」的纯原生 macOS 实现。界面、剪贴板监听、SQLite 存储、Vision OCR、二维码、朗读、JavaScript 脚本引擎与本地 HTTP 服务全部使用系统框架完成，不依赖 Wails / WebView / Vue / Element Plus，也没有任何第三方依赖。
 
 ## 功能特性
-- [新增自定义脚本-点击查看](scriptingExample/README.md)
-- 自动保存剪贴板历史
-- 支持文本、图片、文件等多种类型
-- 实时搜索和过滤功能（支持搜索图片中的 OCR 文字）
-- 本地 SQLite 数据库存储（所有数据只存本地,隐私安全有保障）
-- 个性化设置：密码保护、自动清理、快捷键配置
 
-## 项目截图
+- **剪贴板历史自动记录**：文本、图片、文件、URL、颜色、JSON 六种类型自动识别与去重；记录字符数 / 单词数 / 来源应用与时间。
+- **图片 OCR**：macOS Vision 本地识别中英文文字，结果自动写入数据库并参与搜索；相同图片复用已有 OCR 结果。
+- **搜索与过滤**：实时关键字搜索（同时搜索图片 OCR 文字）、全部 / 收藏分类、按内容类型筛选。
+- **两种界面模式**：窗口宽度 ≥ 800 时显示三栏列表 / 详情 / 信息面板；窗口缩窄时自动切换极简列表模式（含图片缩略图悬浮操作）。
+- **内容详情与工具**：
+  - 文本：代码等宽显示、URI 解码、Unicode 解码、腾讯翻译、macOS 朗读。
+  - 图片：大图预览与缩放、保存 PNG、二维码识别与复制、OCR 文字提取 / 复制 / 朗读。
+  - 文件：文件信息与在 Finder 中显示。
+  - URL：直接打开、生成 / 保存 / 复制二维码、URL 参数表格。
+  - 颜色：圆形色板取色、HEX / RGB / 透明度展示与点击复制。
+  - JSON：文本编辑、格式化 / 压缩、树形浏览、复制编辑后的 JSON。
+- **收藏、删除、全部清除、按天自动清理**（收藏项不会被自动清理或全部清除）。
+- **密码保护**：设置 / 修改 / 移除密码，SHA-256 哈希存储；启动锁定与解锁界面。
+- **全局快捷键**：Carbon 全局热键唤起窗口，支持录制、冲突校验、失败回滚；默认 `Command+Option+C`。
+- **快捷操作**：`⌘1…9` 快速粘贴、`⌘↑/↓` 切换条目、`⌘←/→` 切换列表/收藏、`⌘F` 搜索、`⌘Enter` 自动粘贴、`⌘⌫` 删除、`⌘D` 收藏、`⌘R` 运行脚本、`⌘P` 朗读、`⌘T` 翻译、`⌘W / Esc` 隐藏窗口。
+- **自动粘贴**：双击条目或按 `⌘Enter` 复制后隐藏窗口并发送 `⌘V` 到之前的应用；置顶模式下粘贴后保持当前窗口。
+- **窗口置顶、后台运行（隐藏 Dock 图标）、每页条数、双击粘贴开关、四语言界面**（简体中文 / English / Français / العربية）。
+- **脚本系统**：
+  - 自定义脚本管理：新建、编辑、启用 / 停用、删除、拖拽排序、按内容类型与关键词（支持 `/pattern/flags` 正则）过滤、`manual` / `after_save` 触发。
+  - 使用系统 JavaScriptCore 执行脚本，兼容原版脚本 API：`item`、`alert`、`fetch`（含流式 `response.body.getReader()`）、`TextEncoder/TextDecoder`、`setTimeout`、`window.dispatchEvent(CustomEvent('script-stream-…'))`、`crypto.subtle`（HMAC-SHA256）、`import { csRequest, csCopyText } from '@clipsave/api'`。
+  - 执行结果面板：执行中 / 流式 / 成功 / 失败、返回值格式化、复制、20 秒超时控制。
+  - 在线脚本市场：从 `https://clip-save-plugins.pages.dev/plugins.json` 加载插件，支持搜索、分类 / 标签筛选、安装与版本更新。
+  - 本地 HTTP 服务：可为脚本开启 `http://<局域网IP>:6527/clip-save/<标识>?content=xx`，支持 GET / POST（JSON 或表单）、CORS、30 秒超时。
 
-<img src="https://raw.githubusercontent.com/snsogbl/clip-save/master/screenshots/clipboard-1.png" alt="Capture" width="960">
+## 数据兼容
 
+直接读写原版剪存的数据库 `~/.clipsave/clipboard.db`，保留原有表结构与字段（`clipboard_items`、`app_settings`、`user_scripts`），升级后历史记录、收藏、OCR 结果、设置与已安装脚本均可继续使用。首次运行会自动创建缺失的表和字段，并写入默认欢迎记录。
 
-## 技术栈
+调试或测试时可通过环境变量 `CLIPSAVE_DB_PATH=/path/to/clipboard.db` 指定其它数据库文件，不会影响正式数据。
 
-- **后端**: Go + Wails v2
-- **前端**: Vue 3 + TypeScript + Vite
-- **数据库**: SQLite3
-- **剪贴板**: golang.design/x/clipboard
+## 构建与运行
 
-## 安装依赖
+要求：macOS 14.0+、Xcode 15+。
 
-### 1. 安装 Wails CLI
-
-```bash
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
-```
-
-### 2. 安装项目依赖
-
-```bash
-# Go 依赖
-go mod tidy
-
-# 前端依赖
-cd frontend
-npm install
-```
-
-## 开发
-
-### 启动开发服务器
+- Xcode：打开 `ClipSave.xcodeproj`，选择 `ClipSave` scheme 运行（`⌘R`）。
+- 命令行：
 
 ```bash
-wails dev
+xcodebuild \
+  -project ClipSave.xcodeproj \
+  -scheme ClipSave \
+  -configuration Release \
+  -derivedDataPath build \
+  CODE_SIGN_IDENTITY="-" \
+  CODE_SIGN_STYLE=Manual \
+  DEVELOPMENT_TEAM="" \
+  build
 ```
 
-这将启动热重载开发服务器：
-- 后端 Go 代码修改会自动重新编译
-- 前端 Vue 代码修改会自动热重载
-
-### 开发时的调试
-
-开发模式下，应用会自动打开开发者工具，可以查看：
-- Console 日志
-- Network 请求
-- 前端组件状态
-
-## 构建
-
-### 构建生产版本
-
-```bash
-wails build
-```
-
-构建完成后，可执行文件将位于 `build/bin/` 目录下。
-
-### 自定义脚本部署到 Cloudflare Pages
-
-项目使用 Cloudflare Pages 托管在线脚本列表，支持用户从"脚本市场"直接安装和更新脚本。
-
-#### 1. 安装 Wrangler CLI
-
-```bash
-npm install -g wrangler
-```
-
-#### 2. 登录 Cloudflare
-
-```bash
-wrangler login
-```
-
-这会打开浏览器，登录你的 Cloudflare 账号。
-
-#### 3. 部署脚本
-
-```bash
-wrangler pages deploy scriptingExample --project-name=clip-save-plugins
-```
-
-部署完成后，脚本将通过以下 URL 访问：
-- 插件列表：`https://clip-save-plugins.pages.dev/plugins.json`
-- 脚本文件：`https://clip-save-plugins.pages.dev/{脚本文件名}.js`
-
-#### 4. 更新脚本
-
-每次修改 `scriptingExample` 目录中的文件后，重新运行部署命令：
-
-```bash
-wrangler pages deploy scriptingExample --project-name=clip-save-plugins
-```
-
-#### 5. 注意事项
-
-- 确保 `plugins.json` 中的 `scriptUrl` 使用 Cloudflare Pages 的 URL
-- 部署后通常几秒内生效（Cloudflare Pages 缓存时间很短）
-- 可以通过 Cloudflare Dashboard 查看部署历史和日志
-
-### macOS 构建选项
-
-```bash
-# 构建 Intel 版本
-wails build -platform darwin/amd64
-
-# 构建 Apple Silicon 版本
-wails build -platform darwin/arm64
-
-# 构建通用二进制（推荐）
-wails build -platform darwin/universal
-```
-
-### Windows 构建
-
-```bash
-wails build -platform windows/amd64
-```
-
-### Linux 构建
-
-```bash
-wails build -platform linux/amd64
-```
+Debug 配置的 Bundle ID 为 `com.whaleolay.pastecopy.dev`（显示名「剪存 Dev」），Release 为 `com.whaleolay.pastecopy`（显示名「剪存」，沿用原 App Store 应用的 Bundle ID），两者偏好设置与窗口状态相互独立。
 
 ## 项目结构
 
-```
-.
-├── main.go                      # 主程序入口
-├── app.go                       # Wails 应用结构和 API
-├── wails.json                   # Wails 配置文件
-├── go.mod                       # Go 依赖管理
-├── common/                      # 共享代码
-│   ├── clipboard.go             # 剪贴板逻辑
-│   ├── clipboard_darwin.go      # macOS 特定代码
-│   └── db.go                    # 数据库操作
-├── frontend/                    # 前端代码
-│   ├── src/
-│   │   ├── App.vue              # 主应用组件
-│   │   ├── components/
-│   │   │   └── ClipboardHistory.vue  # 剪贴板历史组件
-│   │   ├── main.ts              # 前端入口
-│   │   └── style.css            # 全局样式
-│   ├── index.html               # HTML 模板
-│   ├── package.json             # 前端依赖
-│   ├── vite.config.ts           # Vite 配置
-│   └── tsconfig.json            # TypeScript 配置
-└── build/                       # 构建资源和输出
-    ├── bin/                     # 编译后的可执行文件
-    ├── appicon.png              # 应用图标
-    └── darwin/                  # macOS 特定配置
+```text
+ClipSave/
+├── App/           应用入口、主窗口、菜单、全局状态（AppState）、窗口/快捷键事件分发
+├── Models/        剪贴板条目、脚本、插件、设置、颜色/日期/内容类型工具
+├── Services/
+│   ├── Database.swift           SQLite3 兼容层（与原版共用 schema）
+│   ├── ClipboardMonitor.swift   剪贴板监听、图片转 PNG、内容识别与去重
+│   ├── OCRService.swift         Vision 文字识别（中英文、按行排序）
+│   ├── QRCodeService.swift      CoreImage 二维码生成与识别
+│   ├── SpeechService.swift      NSSpeechSynthesizer 朗读
+│   ├── TranslationService.swift 腾讯翻译接口
+│   ├── ScriptEngine.swift       JavaScriptCore 脚本运行时与浏览器 API 兼容层
+│   ├── ScriptHTTPServer.swift   Network.framework 本地 HTTP 脚本服务
+│   ├── HotkeyManager.swift      Carbon 全局热键
+│   ├── AppActivation.swift      记录前台应用、激活与模拟 ⌘V
+│   ├── Localization.swift       四语言文案
+│   └── ColorUtils.swift / ToastPresenter.swift
+├── Views/         SwiftUI 界面：主界面、极简模式、登录、设置、脚本管理/编辑/市场、各类型内容视图
+└── Resources/     Localization.json、donation.png
 ```
 
-## API 说明
+## 说明
 
-### 后端 API（Go）
-
-在 `app.go` 中定义的方法会自动暴露给前端：
-
-- `SearchClipboardItems(keyword, filterType, limit)` - 搜索剪贴板项目
-- `GetClipboardItems(limit)` - 获取剪贴板列表
-- `GetClipboardItemByID(id)` - 根据 ID 获取项目
-- `CopyToClipboard(id)` - 复制项目到剪贴板
-- `DeleteClipboardItem(id)` - 删除项目
-- `GetStatistics()` - 获取统计信息
-
-### 前端调用示例
-
-```typescript
-import { SearchClipboardItems } from '../wailsjs/go/main/App'
-
-// 搜索剪贴板项目
-const items = await SearchClipboardItems('关键词', '所有类型', 100)
-```
-
-## 使用说明
-
-1. 启动应用后，它会在后台自动保存系统剪贴板
-2. 每次复制内容时，都会自动保存到历史记录
-3. 使用顶部搜索框可以快速查找历史记录（支持搜索图片中的 OCR 文字）
-4. 使用过滤器可以按类型筛选内容（文本/图片/URL等）
-5. 点击任意历史记录可以查看详情
-6. 对于图片类型，点击"提取文字"按钮可以查看 OCR 识别结果
-7. 点击"复制"按钮可以将内容复制回剪贴板
-8. 点击"删除"按钮可以删除历史记录
-
-### OCR 文字识别功能
-
-- **自动识别**：复制图片后，应用会自动在后台识别图片中的文字（macOS 10.15+）
-- **智能搜索**：识别后的文字会自动加入搜索索引，输入关键词即可找到包含该文字的图片
-- **手动提取**：在图片详情页面，点击"提取文字"按钮可以查看完整的 OCR 识别结果
-- **支持语言**：支持中文（简体/繁体）和英文识别
-- **性能优化**：相同图片只识别一次，自动复用识别结果，提升性能
-
-## 数据存储
-
-剪贴板历史保存在：`~/.clipsave/clipboard.db`
-
-数据库会自动创建，包含以下字段：
-- ID - 唯一标识符
-- Content - 内容文本
-- ContentType - 内容类型
-- ImageData - 图片数据（PNG格式）
-- Timestamp - 时间戳
-- Source - 来源
-- CharCount - 字符数
-- WordCount - 单词数
-- OCRText - OCR 识别的文字内容（图片类型专用，用于搜索）
-
-## 系统要求
-
-- **macOS**: 10.15 Catalina 或更高版本（OCR 功能需要）
-- **Windows**: Windows 10/11（1809或更高版本）+ WebView2
-- **Linux**: 支持 WebKit2GTK 的发行版
-- **Go**: 1.21 或更高版本
-- **Node.js**: 16 或更高版本
-
-## 开发注意事项
-
-### 更新 Go API 后
-
-每次修改 `app.go` 中的方法后，需要重新生成前端绑定：
-
-```bash
-wails generate module
-```
-
-或者使用开发模式，会自动生成：
-
-```bash
-wails dev
-```
-
-### 前端开发
-
-前端使用 Vite + Vue 3 + TypeScript：
-- 支持 TypeScript 类型检查
-- 使用 Composition API
-- 自动导入 Wails 绑定
-- 热模块替换（HMR）
-
-### CGO 依赖
-
-项目使用了 CGO（用于 SQLite 和剪贴板操作），构建时需要：
-- macOS: 需要 Xcode Command Line Tools
-- Windows: 需要 MinGW-w64
-- Linux: 需要 gcc
-
-## 常见问题
-
-### 1. 构建失败
-
-确保安装了所有依赖：
-```bash
-# macOS
-xcode-select --install
-
-# Windows
-# 安装 MSYS2 和 MinGW-w64
-
-# Linux
-sudo apt-get install build-essential libgtk-3-dev libwebkit2gtk-4.0-dev
-```
-
-### 2. 前端无法调用后端 API
-
-确保已经运行了 `wails generate module` 生成前端绑定。
-
-## 许可证
-
-MIT License
-
-## 赞赏支持
-
-💗 **请作者喝杯咖啡**
-
-如果这个软件帮你省下了时间（或者至少没让你抓狂），欢迎请作者喝杯咖啡 ☕ 或者啤酒 🍺！
-
-每一杯咖啡都会神奇地转化为：新功能、更少的 bug（我尽量）、以及作者熬夜写代码时的精神支柱。
-
-你的 Star ⭐ 和捐赠是我修复 bug 和添加新功能的原动力（也是我买咖啡的经费）！
-
-### 微信扫一扫
-
-![赞赏码](frontend/src/assets/static/zs.png)
-
-**"请我喝杯咖啡吧 ☕"**
-
-### 给项目点个 Star ⭐
-
-如果这个项目对你有帮助，欢迎给项目点个 Star ⭐，这是对我最大的支持！
-
-## 致谢
-
-- [Wails](https://wails.io) - 构建桌面应用的框架
-- [Vue 3](https://vuejs.org) - 渐进式 JavaScript 框架
-- [golang.design/x/clipboard](https://github.com/golang-design/clipboard) - 跨平台剪贴板库
-- [json-editor-vue](https://github.com/cloydlau/json-editor-vue)
-- [highlight.js](https://github.com/highlightjs/highlight.js)
+- 所有剪贴板内容、图片、OCR 与脚本均只保存在本机；应用本身不包含统计 SDK。网络请求仅发生在用户主动使用脚本市场、翻译、脚本内 `fetch/csRequest` 以及开启的本地 HTTP 服务时。
+- 文本编辑、JSON 编辑与脚本编辑均使用原生 `NSTextView` / SwiftUI `TextEditor`，脚本编辑器中 `Tab` 插入两个空格。
+- 原版 Wails 版本中的 Windows 开机自启设置项在 macOS 原生版中不适用。
+- 自动粘贴通过发送系统 `⌘V` 事件实现；如果首次使用自动粘贴无效，请在「系统设置 → 隐私与安全性 → 辅助功能」中允许「剪存」控制电脑（原版同样依赖该权限）。

@@ -1,9 +1,15 @@
+# Xcode / Swift
+build/
+DerivedData/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+*.app
+
+# 旧版 Wails 本地文件（源码见 legacy-wails 分支）
 frontend/dist
 frontend/node_modules
-build/bin
-build/darwin
-build/windows
-app
+app/
 macappstore-build.sh
 embedded.provisionprofile
 剪存.pkg
@@ -11,4 +17,5 @@ v2ex-promotion.md
 v2ex-promotion-new.md
 v2ex-promotion-scripting.md
 WINDOWS_DEBUG_GUIDE.md
-.omc
+.omc/
+.wrangler/
