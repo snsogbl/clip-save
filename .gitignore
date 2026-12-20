@@ -9,7 +9,7 @@ xcuserdata/
 # 旧版 Wails 本地文件（源码见 legacy-wails 分支）
 frontend/dist
 frontend/node_modules
-app/
+/app/
 macappstore-build.sh
 embedded.provisionprofile
 剪存.pkg
