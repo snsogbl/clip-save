@@ -22,7 +22,8 @@
 - **全局快捷键**：Carbon 全局热键唤起窗口，支持录制、冲突校验、失败回滚；默认 `Command+Option+C`。
 - **快捷操作**：`⌘1…9` 快速粘贴、`⌘↑/↓` 切换条目、`⌘←/→` 切换列表/收藏、`⌘F` 搜索、`⌘Enter` 自动粘贴、`⌘⌫` 删除、`⌘D` 收藏、`⌘R` 运行脚本、`⌘P` 朗读、`⌘T` 翻译、`⌘W / Esc` 隐藏窗口。
 - **自动粘贴**：双击条目或按 `⌘Enter` 复制后隐藏窗口并发送 `⌘V` 到之前的应用；置顶模式下粘贴后保持当前窗口。
-- **窗口置顶、后台运行（隐藏 Dock 图标）、每页条数、双击粘贴开关、四语言界面**（简体中文 / English / Français / العربية）。
+- **窗口置顶、后台运行（隐藏 Dock 图标）、开机自启、每页条数、双击粘贴开关、四语言界面**（简体中文 / English / Français / العربية）。
+- **版本检测与自动更新**：启动后最多每天自动检查一次 GitHub Releases；发现新版本自动下载、校验 Developer ID 签名与 Team ID、校验 Bundle ID / 版本号后原子替换安装并重启。检测与下载优先走 `gh-proxy.com`，失败自动回退 GitHub 直连；设置页「版本与更新」可查看当前版本、手动检查，并内联显示检查/下载进度/验证/安装结果。开发版（`.dev`）只检查不自动替换，App Store 版本（含收据）不查询 GitHub。
 - **脚本系统**：
   - 自定义脚本管理：新建、编辑、启用 / 停用、删除、拖拽排序、按内容类型与关键词（支持 `/pattern/flags` 正则）过滤、`manual` / `after_save` 触发。
   - 使用系统 JavaScriptCore 执行脚本，兼容原版脚本 API：`item`、`alert`、`fetch`（含流式 `response.body.getReader()`）、`TextEncoder/TextDecoder`、`setTimeout`、`window.dispatchEvent(CustomEvent('script-stream-…'))`、`crypto.subtle`（HMAC-SHA256）、`import { csRequest, csCopyText } from '@clipsave/api'`。
@@ -97,7 +98,8 @@ ClipSave/
 │   ├── ScriptEngine.swift       JavaScriptCore 脚本运行时与浏览器 API 兼容层
 │   ├── ScriptHTTPServer.swift   Network.framework 本地 HTTP 脚本服务
 │   ├── HotkeyManager.swift      Carbon 全局热键
-│   ├── AppActivation.swift      记录前台应用、激活与模拟 ⌘V
+│   ├── AppActivation.swift      记录前台应用、激活、模拟 ⌘V、登录项
+│   ├── UpdateChecker.swift      GitHub Releases 版本检查与自动下载/验签/替换安装
 │   ├── Localization.swift       四语言文案
 │   └── ColorUtils.swift / ToastPresenter.swift
 ├── Views/         SwiftUI 界面：主界面、极简模式、登录、设置、脚本管理/编辑/市场、各类型内容视图
@@ -106,7 +108,7 @@ ClipSave/
 
 ## 说明
 
-- 所有剪贴板内容、图片、OCR 与脚本均只保存在本机；应用本身不包含统计 SDK。网络请求仅发生在用户主动使用脚本市场、翻译、脚本内 `fetch/csRequest` 以及开启的本地 HTTP 服务时。
+- 所有剪贴板内容、图片、OCR 与脚本均只保存在本机；应用本身不包含统计 SDK。网络请求仅发生在用户主动使用脚本市场、翻译、脚本内 `fetch/csRequest`、开启的本地 HTTP 服务，以及版本检查/自动更新时：仅请求公开的 GitHub Releases API 与 Release 资源（检测与下载优先经 `gh-proxy.com` 代理，失败回退 GitHub）。更新日志保存在 `~/Library/Application Support/ClipSave/update.log` 与 `update-helper.log`，不记录凭据或用户内容。
 - 文本编辑、JSON 编辑与脚本编辑均使用原生 `NSTextView` / SwiftUI `TextEditor`，脚本编辑器中 `Tab` 插入两个空格。
 - 原版 Wails 版本中的 Windows 开机自启设置项在 macOS 原生版中不适用。
 - 自动粘贴通过发送系统 `⌘V` 事件实现；如果首次使用自动粘贴无效，请在「系统设置 → 隐私与安全性 → 辅助功能」中允许「剪存」控制电脑（原版同样依赖该权限）。

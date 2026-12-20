@@ -24,6 +24,7 @@
 		8CC89BF50B59B781BF2DC3A9 /* ScriptHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E427D4854B16B9330AF5358D /* ScriptHTTPServer.swift */; };
 		F5D519F6400935775D6BA4C0 /* SpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 537A213814F8D17329D1FB8A /* SpeechService.swift */; };
 		E9BEA63440AE60F73FA0DEB6 /* ToastPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D38936C6CF10A7E2F73C773 /* ToastPresenter.swift */; };
+		B7A04A26808B507850DF71F5 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9F61411557060CAD9796EC0 /* UpdateChecker.swift */; };
 		0C7B9E335DA423071FDA2A4F /* TranslationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132F2B2F453FD763DFEABD55 /* TranslationService.swift */; };
 		D6825B66B665F8F20A2AEAF3 /* ClipboardColorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4FC9EE641DF113D4540698A /* ClipboardColorView.swift */; };
 		DAFF304406AD44EDA2CE56CA /* ClipboardFileJSONView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C5D0DDF2971804EFBE080D /* ClipboardFileJSONView.swift */; };
@@ -63,6 +64,7 @@
 		E427D4854B16B9330AF5358D /* ScriptHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScriptHTTPServer.swift"; sourceTree = "<group>"; };
 		537A213814F8D17329D1FB8A /* SpeechService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpeechService.swift"; sourceTree = "<group>"; };
 		2D38936C6CF10A7E2F73C773 /* ToastPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ToastPresenter.swift"; sourceTree = "<group>"; };
+		F9F61411557060CAD9796EC0 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UpdateChecker.swift"; sourceTree = "<group>"; };
 		132F2B2F453FD763DFEABD55 /* TranslationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TranslationService.swift"; sourceTree = "<group>"; };
 		B4FC9EE641DF113D4540698A /* ClipboardColorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClipboardColorView.swift"; sourceTree = "<group>"; };
 		D1C5D0DDF2971804EFBE080D /* ClipboardFileJSONView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClipboardFileJSONView.swift"; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				E427D4854B16B9330AF5358D /* ScriptHTTPServer.swift */,
 				537A213814F8D17329D1FB8A /* SpeechService.swift */,
 				2D38936C6CF10A7E2F73C773 /* ToastPresenter.swift */,
+				F9F61411557060CAD9796EC0 /* UpdateChecker.swift */,
 				132F2B2F453FD763DFEABD55 /* TranslationService.swift */,
 			);
 			path = "Services";
@@ -286,6 +289,7 @@
 				8CC89BF50B59B781BF2DC3A9 /* ScriptHTTPServer.swift in Sources */,
 				F5D519F6400935775D6BA4C0 /* SpeechService.swift in Sources */,
 				E9BEA63440AE60F73FA0DEB6 /* ToastPresenter.swift in Sources */,
+				B7A04A26808B507850DF71F5 /* UpdateChecker.swift in Sources */,
 				0C7B9E335DA423071FDA2A4F /* TranslationService.swift in Sources */,
 				D6825B66B665F8F20A2AEAF3 /* ClipboardColorView.swift in Sources */,
 				DAFF304406AD44EDA2CE56CA /* ClipboardFileJSONView.swift in Sources */,

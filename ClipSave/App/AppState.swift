@@ -106,6 +106,11 @@ final class AppState: NSObject, ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
         autoCleanTimer = timer
 
+        UpdateChecker.shared.isBusyProvider = { [weak self] in
+            guard let self else { return false }
+            return self.scriptResults.values.contains { $0.status == .executing || $0.status == .streaming }
+        }
+        UpdateChecker.shared.scheduleAutomaticCheckIfNeeded()
     }
 
     func shutdown() {

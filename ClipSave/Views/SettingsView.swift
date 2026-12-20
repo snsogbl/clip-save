@@ -3,6 +3,7 @@ import AppKit
 
 struct SettingsView: View {
     @EnvironmentObject private var state: AppState
+    @ObservedObject private var updater = UpdateChecker.shared
     @State private var showPasswordDialog = false
     @State private var showScriptManager = false
     @State private var isRecordingHotkey = false
@@ -35,6 +36,7 @@ struct SettingsView: View {
                     securitySection
                     generalSection
                     interfaceSection
+                    updateSection
                     scriptsSection
                     aboutSection
                     donationSection
@@ -259,6 +261,139 @@ struct SettingsView: View {
                 .frame(width: 130)
             }
         }
+    }
+
+    // MARK: - Update
+
+    private var updateSection: some View {
+        SettingsSectionCard(title: "版本与更新") {
+            if UpdateChecker.isAppStoreBuild {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("当前版本 \(UpdateChecker.currentVersionDisplay)")
+                            .font(.system(size: 13))
+                        Text("App Store 版本由 App Store 自动更新。")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 8)
+            } else {
+                SettingRow(showDivider: updater.status != .idle) {
+                    SettingTitle("当前版本 \(UpdateChecker.currentVersionDisplay)",
+                                 subtitle: "启动后每天自动检查；发现新版本自动下载、验证、安装并重启")
+                } trailing: {
+                    Button {
+                        Task { await updater.checkManually() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if updater.isBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .scaleEffect(0.7)
+                            }
+                            Text(updater.isBusy ? "处理中…" : "检查更新")
+                        }
+                    }
+                    .buttonStyle(SoftButtonStyle(compact: true))
+                    .disabled(updater.isBusy)
+                    .help("从 GitHub Releases 检查并在有新版本时自动下载、验证、安装")
+                }
+
+                if updater.status != .idle {
+                    updateStatusView
+                        .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updater.status {
+        case .idle:
+            EmptyView()
+        case .checking:
+            updateCheckNotice(icon: "arrow.triangle.2.circlepath",
+                              tint: .accentColor,
+                              text: "正在检查更新…")
+        case .upToDate(let latestTag):
+            updateCheckNotice(icon: "checkmark.circle.fill",
+                              tint: .green,
+                              text: "已是最新版本（当前 \(UpdateChecker.currentVersionDisplay)，GitHub 最新 \(latestTag)）")
+        case .available(let version, let tagName, let canAutoInstall):
+            updateCheckNotice(icon: "info.circle.fill",
+                              tint: .accentColor,
+                              text: canAutoInstall
+                                ? "发现新版本 \(tagName)（\(version)）"
+                                : "发现新版本 \(tagName)（\(version)）。开发版不自动替换，请安装正式版。")
+        case .downloading(let version, let tagName, let progress):
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.accentColor)
+                    Text("发现新版本 \(tagName)（\(version)），正在下载更新…")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if let progress {
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let progress {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                }
+                Text("下载完成后会自动验证签名、安装并重启应用，无需手动下载。")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.opacity(0.10)))
+        case .verifying(_, let tagName):
+            updateCheckNotice(icon: "checkmark.shield",
+                              tint: .accentColor,
+                              text: "正在验证新版本 \(tagName) 的签名与完整性…")
+        case .waitingToInstall(_, let tagName):
+            updateCheckNotice(icon: "clock.arrow.circlepath",
+                              tint: .accentColor,
+                              text: "新版本 \(tagName) 已下载完成，将在当前操作结束后自动安装并重启…")
+        case .installing(_, let tagName):
+            updateCheckNotice(icon: "arrow.down.circle.fill",
+                              tint: .accentColor,
+                              text: "正在安装新版本 \(tagName) 并重启应用…")
+        case .failed(let message):
+            updateCheckNotice(icon: "exclamationmark.triangle.fill",
+                              tint: .orange,
+                              text: "自动更新失败：\(message)")
+        }
+    }
+
+    private func updateCheckNotice(icon: String, tint: Color, text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .foregroundStyle(tint)
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.10)))
     }
 
     // MARK: - Scripts
