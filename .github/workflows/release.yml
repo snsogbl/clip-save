@@ -1,0 +1,323 @@
+name: Build & Release (macOS Native)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, Sign, Notarize & Package macOS App
+    # macos-15-intel 可交叉编译 arm64 + x86_64 通用二进制，且较少排队
+    runs-on: macos-15-intel
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || 'XP7EW6684X' }}
+      KEYCHAIN_PATH: /tmp/ClipSave-signing.keychain-db
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version
+        id: version
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(date +%Y%m%d)-${GITHUB_SHA::7}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Check signing configuration
+        id: signing
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${MACOS_CERT_P12_BASE64:-}" && -n "${MACOS_CERT_PASSWORD:-}" ]]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Developer ID 证书 secrets 未配置，将使用 ad-hoc 签名构建（无法公证）。"
+          fi
+          if [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Developer ID certificate
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_CERT_P12_BASE64:?Missing secret MACOS_CERT_P12_BASE64}"
+          : "${MACOS_CERT_PASSWORD:?Missing secret MACOS_CERT_PASSWORD}"
+
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          CERT_PATH="$RUNNER_TEMP/ClipSave-DeveloperID.p12"
+          printf '%s' "$MACOS_CERT_P12_BASE64" | tr -d '\r\n ' | base64 -D > "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$MACOS_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | sed 's/"//g')
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+          if ! security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -q "Developer ID Application"; then
+            echo "::error::Imported p12 does not contain a valid Developer ID Application identity"
+            exit 1
+          fi
+
+      - name: Build (Release, Universal Binary)
+        run: |
+          set -euo pipefail
+          ARGS=(
+            -project ClipSave.xcodeproj
+            -scheme ClipSave
+            -configuration Release
+            -derivedDataPath build
+            -destination 'platform=macOS'
+            ARCHS="arm64 x86_64"
+            ONLY_ACTIVE_ARCH=NO
+            CODE_SIGN_STYLE=Manual
+          )
+          if [[ "${{ steps.signing.outputs.signed }}" == "true" ]]; then
+            ARGS+=(
+              CODE_SIGN_IDENTITY="Developer ID Application"
+              DEVELOPMENT_TEAM="${APPLE_TEAM_ID}"
+              CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
+              ENABLE_HARDENED_RUNTIME=YES
+              OTHER_CODE_SIGN_FLAGS="--timestamp"
+            )
+          else
+            ARGS+=(
+              CODE_SIGN_IDENTITY="-"
+              DEVELOPMENT_TEAM=""
+              ENABLE_HARDENED_RUNTIME=NO
+            )
+          fi
+          set -o pipefail
+          xcodebuild "${ARGS[@]}" build 2>&1 | tee xcodebuild.log | tail -n 100
+          test -d build/Build/Products/Release/ClipSave.app
+
+      - name: Set version, rename & sign (Developer ID)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release/ClipSave.app"
+          FINAL_APP="build/Build/Products/Release/剪存.app"
+
+          rm -rf "$FINAL_APP"
+          cp -R "$APP" "$FINAL_APP"
+          PLIST="${FINAL_APP}/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "$PLIST"
+
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          echo "Bundle ID: ${BUNDLE_ID}"
+          if [[ "${BUNDLE_ID}" != "com.whaleolay.pastecopy" ]]; then
+            echo "::error::Unexpected Bundle ID: ${BUNDLE_ID}"
+            exit 1
+          fi
+
+          if [[ "$SIGNED" == "true" ]]; then
+            IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+            test -n "$IDENTITY"
+            codesign --force --options runtime --timestamp --sign "$IDENTITY" "$FINAL_APP"
+            codesign --verify --deep --strict --verbose=2 "$FINAL_APP"
+            if codesign -d --entitlements :- "$FINAL_APP" 2>/dev/null | grep -q "get-task-allow"; then
+              echo "::error::Unexpected get-task-allow entitlement in release build"
+              exit 1
+            fi
+            codesign -dv --verbose=4 "$FINAL_APP" 2>&1 | grep -E "Identifier=|Authority=|TeamIdentifier=|Runtime Version|flags="
+          else
+            codesign --force --deep --sign - "$FINAL_APP"
+            echo "Ad-hoc signed build (no Developer ID secrets configured)"
+          fi
+
+          ARCHS_OUT="$(lipo -archs "${FINAL_APP}/Contents/MacOS/ClipSave")"
+          echo "Architectures: ${ARCHS_OUT}"
+          if [[ "${ARCHS_OUT}" != *"arm64"* || "${ARCHS_OUT}" != *"x86_64"* ]]; then
+            echo "::error::Expected universal binary (arm64 + x86_64), got: ${ARCHS_OUT}"
+            exit 1
+          fi
+
+      - name: Notarize & staple app
+        if: steps.signing.outputs.signed == 'true' && steps.signing.outputs.notarize == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_ID:?Missing secret APPLE_ID}"
+          : "${APPLE_APP_SPECIFIC_PASSWORD:?Missing secret APPLE_APP_SPECIFIC_PASSWORD}"
+
+          APP="build/Build/Products/Release/剪存.app"
+          ZIP="$RUNNER_TEMP/ClipSave-notarize.zip"
+          rm -f "$ZIP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+          xcrun notarytool submit "$ZIP" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+
+          xcrun stapler staple "$APP"
+          xcrun stapler validate "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl -a -vv --type execute "$APP"
+          rm -f "$ZIP"
+
+      - name: Package (zip + dmg)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          NOTARIZE: ${{ steps.signing.outputs.notarize }}
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release/剪存.app"
+          DMG="dist/ClipSave-${VERSION}-universal.dmg"
+          ZIP="dist/ClipSave-${VERSION}-universal.zip"
+
+          rm -rf dist
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+          STAGE_DIR="$(mktemp -d)"
+          cp -R "$APP" "$STAGE_DIR/"
+          ln -s /Applications "$STAGE_DIR/Applications"
+          hdiutil create -volname "剪存" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG"
+          rm -rf "$STAGE_DIR"
+
+          if [[ "$SIGNED" == "true" ]]; then
+            IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+            test -n "$IDENTITY"
+            codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+          fi
+
+          if [[ "$SIGNED" == "true" && "$NOTARIZE" == "true" ]]; then
+            xcrun notarytool submit "$DMG" \
+              --apple-id "${{ secrets.APPLE_ID }}" \
+              --password "${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$DMG"
+            xcrun stapler validate "$DMG"
+            spctl -a -vv -t open --context context:primary-signature "$DMG"
+          fi
+
+          (cd dist && shasum -a 256 *.zip *.dmg > SHA256SUMS.txt)
+          ls -lh dist
+
+      - name: Cleanup temporary keychain
+        if: always()
+        run: security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipSave-${{ steps.version.outputs.version }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Generate release notes
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          REPO: ${{ github.repository }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          NOTARIZE: ${{ steps.signing.outputs.notarize }}
+        run: |
+          set -euo pipefail
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          NOTES="RELEASE_NOTES.md"
+          {
+            echo "## 更新内容"
+            echo
+            if [[ -n "${PREV_TAG}" ]]; then
+              CHANGES="$(git log --no-merges --pretty=format:"- %s ([%h](https://github.com/${REPO}/commit/%H))" "${PREV_TAG}..${TAG}")"
+              if [[ -n "${CHANGES}" ]]; then
+                echo "${CHANGES}"
+              else
+                echo "- 其他修复与优化"
+              fi
+              echo
+              echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${TAG}"
+            else
+              echo "- 首次发布原生 macOS 版本"
+            fi
+            echo
+            echo "## 下载"
+            echo
+            echo "**剪存（ClipSave）** —— 原生 macOS 剪贴板历史管理工具"
+            echo
+            echo "- \`ClipSave-${VERSION}-universal.dmg\`（推荐，支持 Apple Silicon 与 Intel）"
+            echo "- \`ClipSave-${VERSION}-universal.zip\`"
+            echo "- \`SHA256SUMS.txt\`"
+            echo
+            echo "## 签名与安装"
+            echo
+            if [[ "$SIGNED" == "true" && "$NOTARIZE" == "true" ]]; then
+              echo "该构建使用 Developer ID Application 签名、启用 Hardened Runtime，并已通过 Apple 公证且钉入公证票据，可直接下载打开。"
+            elif [[ "$SIGNED" == "true" ]]; then
+              echo "该构建使用 Developer ID Application 签名，但未执行 Apple 公证；首次打开可能需要在「系统设置 → 隐私与安全性」中允许。"
+            else
+              echo "该构建为 ad-hoc 签名（未配置签名 secrets），首次打开可能需要执行："
+              echo
+              echo '```bash'
+              echo 'sudo xattr -rd com.apple.quarantine /Applications/剪存.app'
+              echo '```'
+            fi
+            echo
+            echo "历史记录数据位于 \`~/.clipsave/clipboard.db\`，兼容旧版 Wails 版本。"
+          } > "${NOTES}"
+          cat "${NOTES}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          body_path: RELEASE_NOTES.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            dist/*.zip
+            dist/*.dmg
+            dist/SHA256SUMS.txt

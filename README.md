@@ -57,6 +57,30 @@ xcodebuild \
 
 Debug 配置的 Bundle ID 为 `com.whaleolay.pastecopy.dev`（显示名「剪存 Dev」），Release 为 `com.whaleolay.pastecopy`（显示名「剪存」，沿用原 App Store 应用的 Bundle ID），两者偏好设置与窗口状态相互独立。
 
+## GitHub Actions 自动打包
+
+仓库包含 `.github/workflows/release.yml`：
+
+- **触发方式**：推送 `v*` 标签自动构建并创建 GitHub Release；也可以在 Actions 页面手动运行 `workflow_dispatch`（只上传构建产物，不创建 Release）。
+- **构建内容**：`macos-15-intel` runner 上编译 `arm64 + x86_64` 通用二进制，打包为：
+  - `ClipSave-<version>-universal.dmg`
+  - `ClipSave-<version>-universal.zip`
+  - `SHA256SUMS.txt`
+- **签名与公证**：在仓库 Secrets 中配置以下项后自动使用 Developer ID 签名、Hardened Runtime、Apple 公证并钉入票据：
+  - `MACOS_CERT_P12_BASE64`：Developer ID Application 证书 `.p12` 的 Base64
+  - `MACOS_CERT_PASSWORD`：`.p12` 密码
+  - `APPLE_ID`：Apple ID
+  - `APPLE_APP_SPECIFIC_PASSWORD`：App 专用密码
+  - `APPLE_TEAM_ID`（可选，默认 `XP7EW6684X`）
+- **未配置 Secrets 时**：仍会成功产出 ad-hoc 签名的通用包作为 Actions artifact，方便测试构建流程。
+
+发布新版本：
+
+```bash
+git tag v3.0.0
+git push origin v3.0.0
+```
+
 ## 项目结构
 
 ```text
