@@ -128,6 +128,28 @@ jobs:
           xcodebuild "${ARGS[@]}" build 2>&1 | tee xcodebuild.log | tail -n 100
           test -d build/Build/Products/Release/ClipSave.app
 
+      - name: Report build errors
+        if: failure()
+        run: |
+          set +e
+          echo "Xcode:"
+          xcodebuild -version
+          swift --version
+          if [[ -f xcodebuild.log ]]; then
+            echo "=== error lines ==="
+            grep -n -E "error:|fatal error:|BUILD FAILED|The following build commands failed|No signing certificate|CodeSign" xcodebuild.log | tail -n 20
+            LINES="$(grep -E "error:|fatal error:|No signing certificate|CodeSign" xcodebuild.log | tail -n 8)"
+            if [[ -z "$LINES" ]]; then
+              LINES="$(tail -n 15 xcodebuild.log)"
+            fi
+            while IFS= read -r line; do
+              [[ -z "$line" ]] && continue
+              echo "::error::${line:0:900}"
+            done <<< "$LINES"
+          else
+            echo "::error::xcodebuild.log not found"
+          fi
+
       - name: Set version, rename & sign (Developer ID)
         env:
           VERSION: ${{ steps.version.outputs.version }}
